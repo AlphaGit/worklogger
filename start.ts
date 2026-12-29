@@ -4,6 +4,7 @@ import { loadActionsAndConditions, IActionWithCondition } from './app/services/a
 import { getProcessedConfiguration, ParsedTimeFrame } from './app/services/configurationProcessor';
 import { loadOutputs } from './app/services/outputLoader';
 import { loadInputs } from './app/services/inputLoader';
+import { IInput } from './app/inputs/IInput';
 import minimist from 'minimist';
 import { S3FileLoader } from './app/services/FileLoader/S3FileLoader';
 import { LocalFileLoader } from './app/services/FileLoader/LocalFileLoader';
@@ -28,12 +29,14 @@ export async function start(receivedArguments: string[] | Arguments): Promise<vo
         logger.info('Logger configuration initialized.');
 
         const timeFrame = getProcessedConfiguration(appConfiguration);
-        const worklogsPerInput = await loadFromInputs(serviceRegistrations, appConfiguration, timeFrame);
-        const worklogSet = await createWorklogSet(worklogsPerInput, timeFrame);
+        const inputs = await loadConfiguredInputs(serviceRegistrations, appConfiguration);
         const actions = await loadActions(appConfiguration);
+        const outputs = await loadOutputsAndFormattersAndConditions(appConfiguration);
+
+        const worklogsPerInput = await retrieveWorklogs(inputs, timeFrame);
+        const worklogSet = await createWorklogSet(worklogsPerInput, timeFrame);
         await transformWorklogs(actions, worklogSet);
         await displayWorklogSet(worklogSet);
-        const outputs = await loadOutputsAndFormattersAndConditions(appConfiguration);
         await outputWorklogSet(outputs, worklogSet);
         await warnNonOuputProcessed(outputs, worklogSet);
 
@@ -100,10 +103,12 @@ export async function start(receivedArguments: string[] | Arguments): Promise<vo
         return await loadOutputs(appConfiguration.outputs, appConfiguration);
     }
 
-    async function loadFromInputs(serviceRegistrations: IServiceRegistrations, appConfiguration: IAppConfiguration, timeFrame: ParsedTimeFrame): Promise<Worklog[][]> {
-        const loadedInputs = await loadInputs(serviceRegistrations, appConfiguration);
+    async function loadConfiguredInputs(serviceRegistrations: IServiceRegistrations, appConfiguration: IAppConfiguration): Promise<IInput[]> {
+        return await loadInputs(serviceRegistrations, appConfiguration);
+    }
 
-        return await Promise.all(loadedInputs.map(async i => {
+    async function retrieveWorklogs(inputs: IInput[], timeFrame: ParsedTimeFrame): Promise<Worklog[][]> {
+        return await Promise.all(inputs.map(async i => {
             const retrievedWorklogs = await i.getWorkLogs(timeFrame.start, timeFrame.end);
             logger.debug(`Worklogs retrieved from ${i.name}: `);
             for (const worklog of retrievedWorklogs) {
